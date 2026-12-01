@@ -1,60 +1,98 @@
 import React, { useState } from 'react';
-import { Config, Agent } from '../types';
-import { X, Send, Paperclip, Smile, QrCode, ArrowLeft } from 'lucide-react';
+import {
+  ArrowLeft,
+  Grid2x2,
+  LayoutTemplate,
+  Monitor,
+  QrCode,
+  Send,
+  Smartphone,
+  X,
+} from 'lucide-react';
+import { Agent, Config } from '../types';
+import {
+  buildWhatsAppUrl,
+  getContrastingTextColor,
+  isColorDark,
+  isWithinWorkingHours,
+  normalizePhoneDigits,
+  resolveMessageTokens,
+} from '../utils/widgetUtils';
+import { WidgetAvatar } from './WidgetAvatar';
+
+const SAMPLE_PAGE_CONTEXT = {
+  pageTitle: 'Same-Day Bouquet Delivery',
+  pageUrl: 'https://sunrise-florals.example/delivery',
+};
+
+const WA_SVG_PATH =
+  'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z';
 
 export function Preview({ config }: { config: Config }) {
   const [isOpen, setIsOpen] = useState(true);
-  const [message, setMessage] = useState(config.prefilledMessage || '');
+  const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [backdrop, setBackdrop] = useState<'site' | 'grid'>('site');
+  const [statusOverride, setStatusOverride] = useState<
+    'auto' | 'online' | 'offline'
+  >('auto');
+  const [message, setMessage] = useState(
+    resolveMessageTokens(config.prefilledMessage || '', SAMPLE_PAGE_CONTEXT),
+  );
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [qrFailed, setQrFailed] = useState(false);
+  const [lastPreviewNotice, setLastPreviewNotice] = useState<string | null>(
+    null,
+  );
   const [prevPrefilledMessage, setPrevPrefilledMessage] = useState(
     config.prefilledMessage,
   );
 
   if (config.prefilledMessage !== prevPrefilledMessage) {
     setPrevPrefilledMessage(config.prefilledMessage);
-    setMessage(config.prefilledMessage || '');
+    setMessage(
+      resolveMessageTokens(config.prefilledMessage || '', SAMPLE_PAGE_CONTEXT),
+    );
   }
 
-  const isWorkingHoursActive = () => {
-    if (!config.workingHours.enabled) return true;
-    const now = new Date();
-    const currentDay = now.getDay();
-    if (!config.workingHours.days.includes(currentDay)) return false;
-
-    const [startH, startM] = config.workingHours.startTime
-      .split(':')
-      .map(Number);
-    const [endH, endM] = config.workingHours.endTime.split(':').map(Number);
-    const startMinutes = startH * 60 + startM;
-    const endMinutes = endH * 60 + endM;
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
-    return nowMinutes >= startMinutes && nowMinutes <= endMinutes;
-  };
+  const computedOnline = isWithinWorkingHours(config.workingHours);
+  const isOnline =
+    statusOverride === 'auto' ? computedOnline : statusOverride === 'online';
 
   const activeNumber = selectedAgent
     ? selectedAgent.phoneNumber
     : config.phoneNumber;
+  const activeName = selectedAgent ? selectedAgent.name : config.name;
+  const activeRole = selectedAgent ? selectedAgent.role : config.caption;
+  const activeAvatar = selectedAgent
+    ? selectedAgent.profilePicture
+    : config.profilePicture;
+
+  const isCompactMobileBubble =
+    viewport === 'mobile' && config.mobileCompactBubble;
+  const showBubbleLabel = Boolean(config.bubbleText) && !isCompactMobileBubble;
+
+  const triggerWhatsAppPreview = (text: string) => {
+    const resolved = resolveMessageTokens(text, SAMPLE_PAGE_CONTEXT);
+    const digits = normalizePhoneDigits(activeNumber);
+    setLastPreviewNotice(
+      `Opens WhatsApp for +${digits || '—'} with: "${resolved || '(empty message)'}"`,
+    );
+  };
 
   const handleSend = () => {
     const textToSend = message.trim() || config.prefilledMessage || '';
-    const phone = activeNumber.replace(/[^0-9]/g, '');
-    const url = `https://api.whatsapp.com/send/?phone=${phone}&text=${encodeURIComponent(textToSend)}&type=phone_number&app_absent=0`;
-    window.open(url, '_blank');
+    triggerWhatsAppPreview(textToSend);
   };
 
   const handleStartChat = () => {
-    const textToSend = config.prefilledMessage || '';
-    const phone = activeNumber.replace(/[^0-9]/g, '');
-    const url = `https://api.whatsapp.com/send/?phone=${phone}&text=${encodeURIComponent(textToSend)}&type=phone_number&app_absent=0`;
-    window.open(url, '_blank');
+    triggerWhatsAppPreview(config.prefilledMessage || '');
   };
 
-  const getPositionStyles = () => {
+  const getPositionStyles = (): React.CSSProperties => {
     if (config.position === 'embed_bubble') {
       return {
-        position: 'relative' as const,
+        position: 'relative',
         margin: '0 auto',
       };
     }
@@ -76,18 +114,24 @@ export function Preview({ config }: { config: Config }) {
     return styles;
   };
 
-  const getWindowPositionStyles = () => {
+  const getWindowPositionStyles = (): React.CSSProperties => {
     if (config.position === 'embed_window') {
       return {
-        position: 'relative' as const,
+        position: 'relative',
         margin: '0 auto',
       };
     }
 
     const styles: React.CSSProperties = {
       position: 'absolute',
-      bottom: `${config.verticalOffset + 70}px`,
+      bottom: `${config.verticalOffset + 72}px`,
     };
+
+    if (viewport === 'mobile') {
+      styles.left = '12px';
+      styles.right = '12px';
+      return styles;
+    }
 
     if (config.alignment === 'left') {
       styles.left = `${config.horizontalOffset}px`;
@@ -105,40 +149,106 @@ export function Preview({ config }: { config: Config }) {
     config.position === 'embed_window' ||
     (isOpen && config.position !== 'embed_bubble');
   const isBubbleVisible =
-    config.position === 'embed_bubble' ||
-    (!isOpen && config.position === 'floating');
+    config.position === 'embed_bubble' || config.position === 'floating';
 
-  const activeName = selectedAgent ? selectedAgent.name : config.name;
-  const activeRole = selectedAgent ? selectedAgent.role : config.caption;
-  const activeAvatar = selectedAgent
-    ? selectedAgent.profilePicture
-    : config.profilePicture;
+  const messageTextColor = getContrastingTextColor(
+    config.colors.messageBackground,
+  );
+  const inputTextColor = getContrastingTextColor(config.colors.messageField);
+  const isDarkInput = inputTextColor === '#f8fafc';
+  const isDarkChat = isColorDark(config.colors.chatWallpaper);
 
-  const isOnline = isWorkingHoursActive();
-
+  const directWaUrl = buildWhatsAppUrl(
+    activeNumber,
+    message.trim() || config.prefilledMessage || '',
+    SAMPLE_PAGE_CONTEXT,
+  );
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-    `https://api.whatsapp.com/send/?phone=${activeNumber.replace(/[^0-9]/g, '')}`,
+    `https://api.whatsapp.com/send/?phone=${normalizePhoneDigits(activeNumber)}`,
   )}`;
 
-  return (
+  const widgetLayer = (
     <div
-      className={`w-full h-full relative ${
+      className={`relative h-full w-full ${
         config.position !== 'floating'
           ? 'flex items-center justify-center p-4'
           : ''
       }`}
     >
+      {/* Mock small-business website backdrop */}
+      {backdrop === 'site' && config.position === 'floating' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none flex h-full w-full flex-col overflow-hidden bg-white select-none"
+        >
+          <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="h-5 w-5 flex-shrink-0 rounded bg-slate-900" />
+              <span className="truncate text-sm font-semibold text-slate-800 whitespace-nowrap">
+                {config.name || 'Your Business'}
+              </span>
+            </div>
+            {viewport === 'desktop' && (
+              <div className="hidden items-center gap-5 text-xs font-medium text-slate-400 md:flex">
+                <span>Services</span>
+                <span>Pricing</span>
+                <span>Reviews</span>
+                <span>Contact</span>
+              </div>
+            )}
+          </div>
+
+          <div
+            className={`flex-1 px-6 ${viewport === 'mobile' ? 'py-6' : 'py-10'}`}
+          >
+            <div className="max-w-lg space-y-3">
+              <div className="text-xs font-medium text-emerald-700">
+                Sample website preview · {SAMPLE_PAGE_CONTEXT.pageTitle}
+              </div>
+              <div
+                className={`${viewport === 'mobile' ? 'text-xl' : 'text-3xl'} font-semibold tracking-tight text-slate-900`}
+              >
+                Your customers can message you in one tap.
+              </div>
+              <p className="text-sm leading-relaxed text-slate-500">
+                Preview how the chat bubble and window sit over real website
+                content before copying your snippet.
+              </p>
+              <div className="flex gap-2.5 pt-2">
+                <div className="h-9 w-28 rounded-lg bg-slate-900/90" />
+                <div className="h-9 w-24 rounded-lg border border-slate-200 bg-slate-50" />
+              </div>
+            </div>
+
+            {viewport === 'desktop' && (
+              <div className="mt-10 grid max-w-2xl grid-cols-3 gap-4">
+                {[1, 2, 3].map((card) => (
+                  <div
+                    key={card}
+                    className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+                  >
+                    <div className="h-20 rounded-lg bg-slate-200/70" />
+                    <div className="h-3 w-2/3 rounded bg-slate-200" />
+                    <div className="h-2.5 w-full rounded bg-slate-100" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Chat Window */}
       {isWindowVisible && (
         <div
           style={{
             ...getWindowPositionStyles(),
-            width: '360px',
-            maxWidth: 'calc(100vw - 40px)',
+            width: viewport === 'mobile' ? 'auto' : '356px',
+            maxWidth: 'calc(100% - 24px)',
             backgroundColor: '#fff',
-            borderRadius: '12px',
+            borderRadius: '14px',
             overflow: 'hidden',
-            boxShadow: '0 12px 28px rgba(0,0,0,0.18)',
+            boxShadow: '0 16px 36px rgba(15, 23, 42, 0.18)',
             display: 'flex',
             flexDirection: 'column',
             fontFamily: config.font,
@@ -149,161 +259,211 @@ export function Preview({ config }: { config: Config }) {
           <div
             style={{
               backgroundColor: config.colors.headerBackground,
-              padding: '16px',
+              padding: '14px 16px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               color: '#fff',
             }}
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               {selectedAgent && (
                 <button
+                  type="button"
+                  aria-label="Back to team list"
                   onClick={() => setSelectedAgent(null)}
-                  className="hover:bg-white/10 p-1 rounded-full text-white/90"
+                  className="rounded-full p-1 text-white/90 hover:bg-white/10"
                 >
-                  <ArrowLeft size={18} />
+                  <ArrowLeft size={18} aria-hidden="true" />
                 </button>
               )}
-              <div className="relative">
-                <img
-                  src={
-                    activeAvatar ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
+              <div className="relative flex-shrink-0">
+                <WidgetAvatar
+                  mode={
+                    selectedAgent
+                      ? selectedAgent.profilePicture
+                        ? 'image'
+                        : 'initials'
+                      : config.avatarMode
                   }
-                  alt="Profile"
-                  className="w-11 h-11 rounded-full object-cover border-2 border-white/20"
+                  icon={config.avatarIcon}
+                  name={activeName}
+                  imageUrl={activeAvatar}
+                  accentColor={config.colors.bubbleBackground}
                 />
                 <div
-                  className="absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white"
+                  className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-white"
                   style={{
                     backgroundColor: isOnline
                       ? config.colors.userOnlineStatus
-                      : '#9ca3af',
+                      : '#94a3b8',
                   }}
-                ></div>
+                />
               </div>
-              <div>
-                <div className="font-semibold text-base leading-tight">
-                  {activeName}
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold leading-tight">
+                  {activeName || 'Customer Support'}
                 </div>
-                <div className="text-xs opacity-90">{activeRole}</div>
+                <div className="truncate text-xs opacity-90">
+                  {isOnline ? activeRole : 'Currently offline'}
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex flex-shrink-0 items-center gap-1">
               {config.showQrCode && (
                 <button
-                  onClick={() => setShowQr(!showQr)}
-                  className="text-white/80 hover:text-white p-1.5 rounded transition-colors"
-                  title="Toggle QR Code"
+                  type="button"
+                  onClick={() => {
+                    setQrFailed(false);
+                    setShowQr(!showQr);
+                  }}
+                  aria-label="Toggle QR code"
+                  className="rounded p-1.5 text-white/85 transition-colors hover:bg-white/10 hover:text-white"
+                  title="Scan QR Code"
                 >
-                  <QrCode size={18} />
+                  <QrCode size={17} aria-hidden="true" />
                 </button>
               )}
               {config.position !== 'embed_window' && (
                 <button
+                  type="button"
+                  aria-label="Close chat preview"
                   onClick={() => setIsOpen(false)}
-                  className="text-white/80 hover:text-white p-1.5 rounded transition-colors"
+                  className="rounded p-1.5 text-white/85 transition-colors hover:bg-white/10 hover:text-white"
                 >
-                  <X size={18} />
+                  <X size={17} aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
 
-          {/* QR Code Overlay View */}
+          {/* QR Code Overlay */}
           {showQr ? (
-            <div className="p-6 bg-white flex flex-col items-center justify-center text-center space-y-3">
-              <div className="font-semibold text-gray-800 text-sm">
+            <div className="flex flex-col items-center justify-center space-y-3 bg-white p-6 text-center">
+              <div className="text-sm font-semibold text-slate-900">
                 Scan to Chat on Mobile
               </div>
-              <img
-                src={qrUrl}
-                alt="WhatsApp QR Code"
-                className="w-40 h-40 border rounded p-2 bg-white shadow-inner"
-              />
-              <p className="text-xs text-gray-500">
-                Open WhatsApp camera on your phone to scan and message
-                immediately.
+              {!qrFailed ? (
+                <img
+                  src={qrUrl}
+                  alt="WhatsApp QR Code"
+                  referrerPolicy="no-referrer"
+                  onError={() => setQrFailed(true)}
+                  className="h-40 w-40 rounded-lg border border-slate-200 bg-white p-2"
+                />
+              ) : (
+                <div className="flex h-40 w-40 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">
+                  <QrCode size={32} className="mb-2 text-slate-400" />
+                  QR preview loads on live sites
+                </div>
+              )}
+              <p className="text-xs text-slate-500">
+                Point your phone camera at the QR code to start chatting.
               </p>
-              <button
-                onClick={() => setShowQr(false)}
-                className="text-xs font-semibold text-[#25D366] underline hover:text-[#1eaa52]"
-              >
-                Back to chat
-              </button>
+              <div className="flex items-center gap-4 pt-1">
+                <a
+                  href={directWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-emerald-700 underline underline-offset-4"
+                >
+                  Open WhatsApp Web
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowQr(false)}
+                  className="text-xs font-medium text-slate-600 hover:text-slate-900"
+                >
+                  Back to chat
+                </button>
+              </div>
             </div>
           ) : (
             <>
-              {/* Multi Agent Mode View */}
+              {/* Multi-Agent List */}
               {config.enableMultiAgent && !selectedAgent ? (
-                <div className="p-4 bg-gray-50 min-h-[220px] flex flex-col gap-3">
-                  <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                    Select a contact to start messaging
+                <div className="flex min-h-[210px] flex-col gap-3 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-500">
+                    Choose a team member to message
                   </div>
-                  <div className="space-y-2 max-h-[260px] overflow-y-auto">
+                  <div className="max-h-[240px] space-y-2 overflow-y-auto">
                     {config.agents.map((agent) => (
                       <button
                         key={agent.id}
+                        type="button"
                         onClick={() => setSelectedAgent(agent)}
-                        className="w-full bg-white border border-gray-200 hover:border-[#25D366] p-3 rounded-lg flex items-center justify-between text-left transition-all hover:shadow-sm"
+                        className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white p-2.5 text-left transition-colors hover:border-emerald-500"
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="relative">
-                            <img
-                              src={agent.profilePicture}
-                              alt={agent.name}
-                              className="w-10 h-10 rounded-full object-cover"
-                            />
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="relative flex-shrink-0">
                             <div
-                              className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border border-white"
+                              className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-white"
+                              style={{
+                                backgroundColor: config.colors.headerBackground,
+                              }}
+                            >
+                              <WidgetAvatar
+                                mode={
+                                  agent.profilePicture ? 'image' : 'initials'
+                                }
+                                icon={config.avatarIcon}
+                                name={agent.name}
+                                imageUrl={agent.profilePicture}
+                                accentColor={config.colors.bubbleBackground}
+                                size="sm"
+                              />
+                            </div>
+                            <div
+                              className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border border-white"
                               style={{
                                 backgroundColor:
                                   agent.isOnline && isOnline
                                     ? config.colors.userOnlineStatus
-                                    : '#9ca3af',
+                                    : '#94a3b8',
                               }}
                             />
                           </div>
-                          <div>
-                            <div className="font-semibold text-sm text-gray-900">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-semibold text-slate-900">
                               {agent.name}
                             </div>
-                            <div className="text-xs text-gray-500">
+                            <div className="truncate text-xs text-slate-500">
                               {agent.role}
                             </div>
                           </div>
                         </div>
-                        <span className="text-xs font-medium text-[#25D366] bg-[#25D366]/10 px-2.5 py-1 rounded-full">
-                          Chat
+                        <span className="flex-shrink-0 text-xs font-semibold text-emerald-700">
+                          Chat →
                         </span>
                       </button>
                     ))}
                   </div>
                 </div>
               ) : (
-                /* Regular Chat Area */
                 <>
+                  {/* Chat Canvas */}
                   <div
                     style={{
                       backgroundColor: config.colors.chatWallpaper,
-                      padding: '20px',
-                      minHeight: '200px',
+                      padding: '16px',
+                      minHeight: '185px',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '12px',
+                      justifyContent: 'space-between',
+                      gap: '14px',
                     }}
                   >
                     {!isOnline ? (
                       <div
                         style={{
-                          backgroundColor: '#fee2e2',
+                          backgroundColor: '#fef2f2',
                           color: '#991b1b',
-                          padding: '12px 16px',
-                          borderRadius: '8px',
+                          border: '1px solid #fecaca',
+                          padding: '12px 14px',
+                          borderRadius: '10px',
                           fontSize: '13px',
-                          lineHeight: '1.4',
+                          lineHeight: '1.45',
                         }}
                       >
                         {config.workingHours.offlineMessage}
@@ -312,24 +472,59 @@ export function Preview({ config }: { config: Config }) {
                       <div
                         style={{
                           backgroundColor: config.colors.messageBackground,
-                          padding: '12px 16px',
-                          borderRadius: '0 8px 8px 8px',
-                          maxWidth: '85%',
+                          color: messageTextColor,
+                          padding: '12px 14px',
+                          borderRadius: '2px 12px 12px 12px',
+                          maxWidth: '88%',
                           alignSelf: 'flex-start',
-                          boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                          color: '#111',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
                           fontSize: '14px',
-                          lineHeight: '1.4',
+                          lineHeight: '1.45',
                           whiteSpace: 'pre-wrap',
                         }}
                       >
                         {config.welcomeMessage}
                       </div>
                     )}
+
+                    {/* Clickable Quick-Reply Starter Prompts */}
+                    {isOnline && config.quickReplies.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {config.quickReplies
+                          .filter((q) => q.trim().length > 0)
+                          .map((prompt, idx) => (
+                            <button
+                              key={`${prompt}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                setMessage(prompt);
+                                triggerWhatsAppPreview(prompt);
+                              }}
+                              style={{
+                                backgroundColor:
+                                  config.colors.messageBackground,
+                                color: messageTextColor,
+                                borderColor: `${config.colors.sendMessageButton}55`,
+                              }}
+                              className="rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium shadow-xs transition-transform hover:-translate-y-0.5"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Input Area */}
-                  <div className="p-3 bg-white border-t border-gray-100">
+                  {/* Input or Direct Start CTA */}
+                  <div
+                    className="p-3"
+                    style={{
+                      backgroundColor: isDarkChat ? '#0f172a' : '#ffffff',
+                      borderTop: isDarkChat
+                        ? '1px solid #334155'
+                        : '1px solid #f1f5f9',
+                    }}
+                  >
                     {config.startChatMethod === 'message' ? (
                       <div
                         style={{
@@ -337,55 +532,62 @@ export function Preview({ config }: { config: Config }) {
                           borderRadius: '24px',
                           display: 'flex',
                           alignItems: 'center',
-                          padding: '8px 16px',
-                          gap: '12px',
+                          padding: '8px 14px',
+                          gap: '10px',
                         }}
                       >
-                        <Smile size={20} className="text-gray-400" />
                         <input
                           type="text"
+                          aria-label="Preview chat message"
                           placeholder="Type a message..."
                           value={message}
                           onChange={(e) => setMessage(e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                          className="flex-1 bg-transparent border-none focus:outline-none text-sm"
-                          style={{ color: '#111' }}
+                          className={`flex-1 border-none bg-transparent text-sm focus:outline-none ${
+                            isDarkInput
+                              ? 'placeholder:text-slate-300'
+                              : 'placeholder:text-slate-500'
+                          }`}
+                          style={{ color: inputTextColor }}
                         />
-                        <Paperclip size={20} className="text-gray-400" />
                         <button
+                          type="button"
+                          aria-label="Send message in preview"
                           onClick={handleSend}
                           style={{ color: config.colors.sendMessageButton }}
-                          className="hover:opacity-80 transition-opacity"
+                          className="p-1 transition-opacity hover:opacity-80"
                         >
-                          <Send size={20} />
+                          <Send size={18} aria-hidden="true" />
                         </button>
                       </div>
                     ) : (
                       <button
+                        type="button"
                         onClick={handleStartChat}
                         style={{
                           backgroundColor: config.colors.sendMessageButton,
                           color: '#fff',
                           width: '100%',
-                          padding: '12px',
+                          padding: '11px 16px',
                           borderRadius: '24px',
-                          fontWeight: '600',
+                          fontWeight: 600,
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: '8px',
                         }}
-                        className="hover:opacity-90 transition-opacity text-sm"
+                        className="text-sm transition-opacity hover:opacity-90"
                       >
                         <svg
                           viewBox="0 0 24 24"
-                          width="20"
-                          height="20"
+                          width="18"
+                          height="18"
                           fill="currentColor"
+                          aria-hidden="true"
                         >
-                          <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z" />
+                          <path d={WA_SVG_PATH} />
                         </svg>
-                        Start Chat with {activeName}
+                        <span>Start Chat with {activeName}</span>
                       </button>
                     )}
                   </div>
@@ -396,9 +598,11 @@ export function Preview({ config }: { config: Config }) {
         </div>
       )}
 
-      {/* Bubble */}
+      {/* Launcher Bubble */}
       {isBubbleVisible && (
         <button
+          type="button"
+          aria-label={isOpen ? 'Minimize chat window' : 'Open WhatsApp chat'}
           onClick={() => {
             if (config.position === 'embed_bubble') {
               handleStartChat();
@@ -410,26 +614,34 @@ export function Preview({ config }: { config: Config }) {
             ...getPositionStyles(),
             backgroundColor: config.colors.bubbleBackground,
             color: config.colors.bubbleIcon,
-            borderRadius: config.bubbleText ? '30px' : '50%',
-            padding: config.bubbleText ? '12px 24px' : '16px',
+            borderRadius: showBubbleLabel ? '999px' : '50%',
+            padding: showBubbleLabel ? '12px 20px' : '14px',
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            boxShadow: '0 6px 18px rgba(15, 23, 42, 0.2)',
             border: 'none',
             cursor: 'pointer',
             zIndex: 40,
-            animation: config.animationEnabled ? `bounce 2s infinite` : 'none',
+            animation: config.animationEnabled
+              ? 'wa-preview-bounce 2s infinite'
+              : 'none',
           }}
-          className="hover:scale-105 transition-transform"
+          className="transition-transform hover:scale-105"
         >
           <div className="relative">
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
-              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z" />
+            <svg
+              viewBox="0 0 24 24"
+              width="26"
+              height="26"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d={WA_SVG_PATH} />
             </svg>
             {config.badgeText && (
               <div
-                className="absolute -top-2 -right-2 text-[10px] font-bold text-white px-1.5 py-0.5 rounded-full border-2 border-white min-w-[18px] text-center leading-none"
+                className="absolute -top-2 -right-2 min-w-[18px] rounded-full border-2 border-white px-1 py-0.5 text-center text-[10px] font-bold leading-none text-white"
                 style={{
                   backgroundColor: config.colors.bubbleNotificationBadge,
                 }}
@@ -438,16 +650,168 @@ export function Preview({ config }: { config: Config }) {
               </div>
             )}
           </div>
-          {config.bubbleText && (
-            <span className="font-medium text-base">{config.bubbleText}</span>
+          {showBubbleLabel && (
+            <span className="text-sm font-semibold whitespace-nowrap">
+              {config.bubbleText}
+            </span>
           )}
         </button>
       )}
+    </div>
+  );
+
+  return (
+    <div className="flex h-full w-full flex-col">
+      {/* Preview Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur-xs">
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Preview viewport"
+            className="hidden items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 lg:flex"
+          >
+            <button
+              type="button"
+              aria-pressed={viewport === 'desktop'}
+              onClick={() => setViewport('desktop')}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                viewport === 'desktop'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Monitor size={14} aria-hidden="true" />
+              Desktop
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewport === 'mobile'}
+              onClick={() => setViewport('mobile')}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                viewport === 'mobile'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Smartphone size={14} aria-hidden="true" />
+              Mobile
+            </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Preview backdrop"
+            className="hidden items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 sm:flex"
+          >
+            <button
+              type="button"
+              aria-pressed={backdrop === 'site'}
+              onClick={() => setBackdrop('site')}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                backdrop === 'site'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutTemplate size={14} aria-hidden="true" />
+              Sample Site
+            </button>
+            <button
+              type="button"
+              aria-pressed={backdrop === 'grid'}
+              onClick={() => setBackdrop('grid')}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                backdrop === 'grid'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Grid2x2 size={14} aria-hidden="true" />
+              Clean Grid
+            </button>
+          </div>
+        </div>
+
+        {/* Online / Offline state simulator */}
+        <div
+          role="group"
+          aria-label="Preview hours state"
+          className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5"
+        >
+          {(
+            [
+              { value: 'online', label: 'Online' },
+              { value: 'offline', label: 'Offline' },
+            ] as const
+          ).map((mode) => {
+            const active =
+              (mode.value === 'online' && isOnline) ||
+              (mode.value === 'offline' && !isOnline);
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setStatusOverride(mode.value)}
+                className={`h-8 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Preview Stage */}
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-4 sm:p-6">
+        {viewport === 'desktop' ? (
+          <div className="relative h-full w-full overflow-hidden rounded-xl border border-slate-200 bg-transparent shadow-xs">
+            {widgetLayer}
+          </div>
+        ) : (
+          <div className="relative flex h-full max-h-[680px] w-[390px] max-w-full flex-col overflow-hidden rounded-[28px] border-[6px] border-slate-900 bg-white shadow-xl">
+            <div className="flex items-center justify-center border-b border-slate-200 bg-slate-50 py-2">
+              <div className="h-1.5 w-16 rounded-full bg-slate-300" />
+            </div>
+            <div className="relative flex-1 overflow-hidden">{widgetLayer}</div>
+          </div>
+        )}
+
+        {/* Lightweight toast feedback when testing chat inside preview */}
+        {lastPreviewNotice && (
+          <div
+            role="status"
+            className="absolute top-6 left-1/2 z-50 flex max-w-md -translate-x-1/2 items-center gap-3 rounded-lg border border-slate-200 bg-slate-900 px-3.5 py-2 text-xs text-white shadow-lg"
+          >
+            <span className="truncate">{lastPreviewNotice}</span>
+            <a
+              href={directWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-shrink-0 font-semibold text-emerald-400 underline underline-offset-2"
+            >
+              Open
+            </a>
+            <button
+              type="button"
+              aria-label="Dismiss preview notice"
+              onClick={() => setLastPreviewNotice(null)}
+              className="text-slate-400 hover:text-white"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
 
       <style>{`
-        @keyframes bounce {
+        @keyframes wa-preview-bounce {
           0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-10px); }
+          50% { transform: translateY(-8px); }
         }
       `}</style>
     </div>

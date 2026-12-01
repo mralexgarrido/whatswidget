@@ -9,21 +9,32 @@ export type Agent = {
 
 export type PresetKey = 'support' | 'sales' | 'booking' | 'minimal' | 'dark';
 
+export type AvatarMode = 'initials' | 'icon' | 'image';
+
+export type AvatarIconKey =
+  'store' | 'headset' | 'calendar' | 'chat' | 'briefcase';
+
+export type InstallPlatform = 'html' | 'wordpress' | 'shopify' | 'wix' | 'gtm';
+
 export type Config = {
   preset: PresetKey | 'custom';
   phoneNumber: string;
   prefilledMessage: string;
   bubbleText: string;
   badgeText: string;
+  avatarMode: AvatarMode;
+  avatarIcon: AvatarIconKey;
   profilePicture: string;
   name: string;
   caption: string;
   welcomeMessage: string;
+  quickReplies: string[];
   startChatMethod: 'button' | 'message';
   position: 'floating' | 'embed_bubble' | 'embed_window';
   alignment: 'left' | 'center' | 'right';
   verticalOffset: number;
   horizontalOffset: number;
+  mobileCompactBubble: boolean;
   font: string;
   colors: {
     bubbleBackground: string;
@@ -37,13 +48,14 @@ export type Config = {
     sendMessageButton: string;
   };
   animationEnabled: boolean;
-  // Advanced Elfsight-style features
   enableMultiAgent: boolean;
   agents: Agent[];
   autoOpenDelay: number; // 0 = disabled, >0 = seconds before auto opening
+  rememberAutoOpenDismiss: boolean;
   showQrCode: boolean;
   workingHours: {
     enabled: boolean;
+    timezone: string;
     startTime: string; // e.g., "09:00"
     endTime: string; // e.g., "17:00"
     days: number[]; // 0 = Sun, 1 = Mon, ..., 6 = Sat
